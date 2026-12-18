@@ -196,6 +196,8 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         flowButton.setTitle("Carrusel", for: .normal)
         flowButton.titleLabel?.font = Fonts.body(15, .semibold)
         flowButton.addAction { [weak self] in self?.openCarousel() }
+        // En iPhone el carrusel depende solo de la posición del teléfono: sin botón.
+        flowButton.isHidden = traitCollection.userInterfaceIdiom == .phone
         if let m = startMode, let mm = Mode(rawValue: m) { mode = mm }
         if traitCollection.userInterfaceIdiom == .pad {
             grid.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))

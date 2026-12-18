@@ -386,31 +386,78 @@ final class MainTabBarController: UITabBarController {
         viewControllers?.forEach { $0.additionalSafeAreaInsets.bottom = show ? 70 : 0 }
     }
 
-    /// En iPhone, girar a horizontal abre el carrusel de portadas; volver a vertical lo cierra.
+    // MARK: Carrusel según la posición del equipo (solo iPhone)
+    // El carrusel depende únicamente de cómo sostienes el teléfono: horizontal = carrusel (o su
+    // reproductor si ya estabas en el reproductor); vertical = pantallas normales. No hay botón.
+    private var reconciling = false
+    private var pendingSync = false
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        guard traitCollection.userInterfaceIdiom == .phone else { return }
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.syncOrientation() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Al volver de una pantalla modal (ajustes, editor…) o al abrir la app ya en horizontal.
+        syncOrientation()
+        if !observingActive {
+            observingActive = true
+            NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        }
+    }
+    private var observingActive = false
+    @objc private func appBecameActive() { syncOrientation() }
+
+    private var isLandscapeNow: Bool {
+        let s = view.window?.bounds.size ?? view.bounds.size
+        return s.width > s.height
+    }
+
+    /// Deja la pantalla como corresponde a la posición actual. Es idempotente: se puede llamar las veces que sea.
+    func syncOrientation() {
+        guard traitCollection.userInterfaceIdiom == .phone, isViewLoaded, view.window != nil else { return }
+        if reconciling { pendingSync = true; return }
+        var chain: [UIViewController] = []
+        var t = presentedViewController
+        while let p = t { chain.append(p); t = p.presentedViewController }
+        if let last = chain.last, last.isBeingPresented || last.isBeingDismissed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.syncOrientation() }
+            return
+        }
+        let cf = chain.first { $0 is CoverFlowViewController } as? CoverFlowViewController
+        let finish: () -> Void = { [weak self] in
             guard let self = self else { return }
-            var top: UIViewController = self
-            while let p = top.presentedViewController { top = p }
-            if size.width > size.height {
-                if !(top is CoverFlowViewController) && !(top is UIAlertController) && !LibraryStore.shared.albums.isEmpty {
-                    if top is UINavigationController, top !== self { return } // pantallas modales de ajustes
-                    let vc = CoverFlowViewController()
-                    vc.modalPresentationStyle = .fullScreen
-                    vc.modalTransitionStyle = .crossDissolve
-                    top.present(vc, animated: true)
-                }
-            } else if let cf = top as? CoverFlowViewController, !cf.showsClose {
-                // Si estaba el reproductor horizontal, al girar a vertical abre la pantalla normal.
-                let wasPlayer = cf.isShowingPlayer
-                cf.dismiss(animated: !wasPlayer) { if wasPlayer { self.openNowPlaying() } }
-            } else if top is UINavigationController, let cf = top.presentingViewController as? CoverFlowViewController, !cf.showsClose {
-                // La cola abierta desde el carrusel: ciérrala y vuelve a vertical.
-                if cf.isShowingPlayer { self.dismiss(animated: false) { self.openNowPlaying() } }
+            self.reconciling = false
+            DispatchQueue.main.async { self.syncOrientation() } // por si giró mientras se animaba
+        }
+        if isLandscapeNow {
+            if cf != nil || LibraryStore.shared.albums.isEmpty { return }
+            if let first = chain.first {
+                // Estaba el reproductor vertical (o su cola): entra directo al reproductor del carrusel.
+                guard first is NowPlayingViewController else { return } // otras pantallas modales: se respetan
+                reconciling = true
+                dismiss(animated: false) { [weak self] in self?.presentCarousel(withPlayer: true, done: finish) }
+            } else {
+                reconciling = true
+                presentCarousel(withPlayer: false, done: finish)
+            }
+        } else if let cf = cf, !cf.showsClose {
+            let wasPlayer = cf.isShowingPlayer
+            reconciling = true
+            dismiss(animated: !wasPlayer) { [weak self] in
+                if wasPlayer, PlayerEngine.shared.current != nil { self?.openNowPlaying() }
+                finish()
             }
         }
+    }
+
+    private func presentCarousel(withPlayer: Bool, done: @escaping () -> Void) {
+        let vc = CoverFlowViewController()
+        vc.startsWithPlayer = withPlayer && PlayerEngine.shared.current != nil
+        vc.modalPresentationStyle = .fullScreen
+        vc.modalTransitionStyle = .crossDissolve
+        present(vc, animated: !withPlayer, completion: done)
     }
 
     func openNowPlaying() {

@@ -452,6 +452,8 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private var albums: [Album] = []
     private var centered = -1
     var showsClose = false
+    /// Entra directamente al reproductor (cuando se giró estando en el reproductor vertical).
+    var startsWithPlayer = false
 
     // Volteo
     private let dim = UIButton(type: .custom)
@@ -587,6 +589,11 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         dim.frame = view.bounds
         if pro { placeMini() }
         if flippedIndex != nil, !animating { flipContainer.frame = panelFrame(); layoutFlip() }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if startsWithPlayer { startsWithPlayer = false; showPlayer(animated: false) }
     }
 
     private var didInitialScroll = false
@@ -874,17 +881,14 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
 
     // MARK: Reproductor horizontal
 
-    func showPlayer() {
+    func showPlayer(animated: Bool = true) {
         guard PlayerEngine.shared.current != nil, !isShowingPlayer else { return }
         isShowingPlayer = true
         player.refresh()
         player.isHidden = false
         themeChanged()
-        UIView.animate(withDuration: 0.3) {
-            self.player.alpha = 1
-            self.collection.alpha = 0
-            self.info.alpha = 0
-        }
+        let apply = { self.player.alpha = 1; self.collection.alpha = 0; self.info.alpha = 0 }
+        if animated { UIView.animate(withDuration: 0.3, animations: apply) } else { apply() }
     }
 
     private func hidePlayer() {
