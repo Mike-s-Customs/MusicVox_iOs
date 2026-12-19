@@ -391,6 +391,7 @@ final class MainTabBarController: UITabBarController {
     // reproductor si ya estabas en el reproductor); vertical = pantallas normales. No hay botón.
     private var reconciling = false
     private var pendingSync = false
+    private var reconcileGen = 0
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
@@ -403,20 +404,30 @@ final class MainTabBarController: UITabBarController {
         syncOrientation()
         if !observingActive {
             observingActive = true
-            NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+            let nc = NotificationCenter.default
+            nc.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+            // Respaldo: si por lo que sea no llega el aviso de rotación a esta pantalla (porque hay otra encima), este sí llega.
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            nc.addObserver(self, selector: #selector(deviceTurned), name: UIDevice.orientationDidChangeNotification, object: nil)
+            nc.addObserver(self, selector: #selector(deviceTurned), name: UIApplication.didChangeStatusBarOrientationNotification, object: nil)
         }
     }
     private var observingActive = false
     @objc private func appBecameActive() { syncOrientation() }
+    @objc private func deviceTurned() {
+        // Se espera a que termine el giro de la interfaz; se repite por si el primer intento cae a media animación.
+        for d in [0.35, 0.9] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.syncOrientation() } }
+    }
 
     private var isLandscapeNow: Bool {
-        let s = view.window?.bounds.size ?? view.bounds.size
+        // Con otra pantalla encima, la vista de esta queda fuera de la ventana: se usa el tamaño de la pantalla.
+        let s = UIScreen.main.bounds.size
         return s.width > s.height
     }
 
     /// Deja la pantalla como corresponde a la posición actual. Es idempotente: se puede llamar las veces que sea.
     func syncOrientation() {
-        guard traitCollection.userInterfaceIdiom == .phone, isViewLoaded, view.window != nil else { return }
+        guard traitCollection.userInterfaceIdiom == .phone, isViewLoaded else { return }
         if reconciling { pendingSync = true; return }
         var chain: [UIViewController] = []
         var t = presentedViewController
@@ -426,10 +437,18 @@ final class MainTabBarController: UITabBarController {
             return
         }
         let cf = chain.first { $0 is CoverFlowViewController } as? CoverFlowViewController
+        reconcileGen += 1
+        let gen = reconcileGen
+        var finished = false
         let finish: () -> Void = { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, !finished else { return }
+            finished = true
             self.reconciling = false
             DispatchQueue.main.async { self.syncOrientation() } // por si giró mientras se animaba
+        }
+        // Seguro: si iOS no avisa que terminó la animación, no se queda trabado.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            if self?.reconciling == true, self?.reconcileGen == gen { finish() }
         }
         if isLandscapeNow {
             if cf != nil || LibraryStore.shared.albums.isEmpty { return }
