@@ -15,6 +15,13 @@ final class MusicImporter: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let count = add(urls, move: true)
+        host?.toast(count == 1 ? "1 canción importada" : "\(count) canciones importadas")
+    }
+
+    /// Copia (o mueve, si ya es una copia nuestra) canciones a «Importadas» y actualiza la biblioteca. Devuelve cuántas.
+    @discardableResult
+    func add(_ urls: [URL], move: Bool) -> Int {
         let dest = LibraryStore.shared.documentsURL.appendingPathComponent("Importadas", isDirectory: true)
         let fm = FileManager.default
         try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
@@ -28,9 +35,10 @@ final class MusicImporter: NSObject, UIDocumentPickerDelegate {
                 target = dest.appendingPathComponent("\(url.deletingPathExtension().lastPathComponent) \(n).\(url.pathExtension)")
                 n += 1
             }
-            if (try? fm.moveItem(at: url, to: target)) != nil || (try? fm.copyItem(at: url, to: target)) != nil { count += 1 }
+            if move, (try? fm.moveItem(at: url, to: target)) != nil { count += 1 }
+            else if (try? fm.copyItem(at: url, to: target)) != nil { count += 1 }
         }
-        LibraryStore.shared.reload()
-        host?.toast(count == 1 ? "1 canción importada" : "\(count) canciones importadas")
+        if count > 0 { LibraryStore.shared.reload() }
+        return count
     }
 }

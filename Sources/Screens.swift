@@ -138,23 +138,6 @@ class BaseViewController: UIViewController {
     }
 
     /// Tarjeta de cristal con un título y un texto.
-    func makeInfoCard(title: String, body: String) -> (GlassView, UILabel, UILabel) {
-        let card = GlassView()
-        let t = UILabel(), b = UILabel()
-        t.text = title; t.font = Fonts.body(17, .semibold); t.numberOfLines = 0
-        b.text = body; b.font = Fonts.body(14); b.numberOfLines = 0
-        let s = UIStackView(arrangedSubviews: [t, b])
-        s.axis = .vertical; s.spacing = 6
-        s.translatesAutoresizingMaskIntoConstraints = false
-        card.contentView.addSubview(s)
-        NSLayoutConstraint.activate([
-            s.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 16),
-            s.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -16),
-            s.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 14),
-            s.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -14)
-        ])
-        return (card, t, b)
-    }
 }
 
 /// Inicio: resumen de la biblioteca, aleatorio general y lo agregado recientemente.
